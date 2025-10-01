@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # C++ executables
 *.exe
 *.out
@@ -110,3 +111,8 @@ myexp
 .Trashes
 ehthumbs.db
 Thumbs.db
+=======
+*.zip
+url.txt
+
+>>>>>>> 49ed5a3 (fix: remove executable file and update gitignore)
