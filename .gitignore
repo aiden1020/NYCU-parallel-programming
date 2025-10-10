@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # C++ executables
 *.exe
 *.out
@@ -71,7 +70,6 @@ CMakeCache.txt
 CMakeFiles/
 CMakeScripts/
 Testing/
-Makefile
 cmake_install.cmake
 install_manifest.txt
 compile_commands.json
@@ -111,8 +109,6 @@ myexp
 .Trashes
 ehthumbs.db
 Thumbs.db
-=======
 *.zip
 url.txt
 
->>>>>>> 49ed5a3 (fix: remove executable file and update gitignore)
