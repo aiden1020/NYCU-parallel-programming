@@ -59,3 +59,7 @@ Parallelized Mandelbrot set computation using CUDA by implementing host_fe() for
 
 ## HW6 OpenCL Programming
 Implemented GPU-accelerated 2D image convolution using OpenCL with zero-padding method; completed host_fe() for host-side memory management/kernel launch and convolution() kernel for parallel per-pixel filtering operations on grayscale BMP images.
+
+---
+## Final project
+[dPSO-TSP: MPI Model Optimization for TSP](https://github.com/aiden1020/dPSO_TSP)
