@@ -1,6 +1,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <thread>
 
 struct WorkerArgs
@@ -15,16 +16,122 @@ struct WorkerArgs
     int numThreads;
 };
 
-extern void mandelbrot_serial(float x0,
-                              float y0,
-                              float x1,
-                              float y1,
-                              int width,
-                              int height,
-                              int start_row,
-                              int num_rows,
-                              int max_iterations,
-                              int *output);
+static inline int mandel(float c_re, float c_im, int max_iter)
+{
+    float z_re = c_re, z_im = c_im;
+    for (int i = 0; i < max_iter; ++i)
+    {
+        if (z_re * z_re + z_im * z_im > 4.0f)
+            return i;
+        float zr2 = z_re * z_re;
+        float zi2 = z_im * z_im;
+        float new_re = zr2 - zi2 + c_re;
+        float new_im = 2.0f * z_re * z_im + c_im;
+        z_re = new_re;
+        z_im = new_im;
+    }
+    return max_iter;
+}
+
+using v4sf = float __attribute__((vector_size(16)));
+using v4si = int __attribute__((vector_size(16)));
+
+static inline v4sf load4f(float a, float b, float c, float d)
+{
+    alignas(16) float t[4] = {a, b, c, d};
+    v4sf v;
+    std::memcpy(&v, t, sizeof(t));
+    return v;
+}
+
+static inline v4sf select_v4sf(v4sf mask_ps, v4sf newv, v4sf oldv)
+{
+    v4si m, n, o;
+    std::memcpy(&m, &mask_ps, sizeof(m));
+    std::memcpy(&n, &newv, sizeof(n));
+    std::memcpy(&o, &oldv, sizeof(o));
+    v4si r = (m & n) | (~m & o);
+    v4sf out;
+    std::memcpy(&out, &r, sizeof(out));
+    return out;
+}
+
+static inline v4si mask_to_inc(v4sf mask_ps)
+{
+    v4si m;
+    std::memcpy(&m, &mask_ps, sizeof(m));
+    v4si one = {1, 1, 1, 1};
+    return (m >> 31) & one;
+}
+
+void mandelbrot_ispc_vectorized(float x0,
+                                float y0,
+                                float x1,
+                                float y1,
+                                int width,
+                                int height,
+                                int start_row,
+                                int total_rows,
+                                int max_iterations,
+                                int *output)
+{
+    const float dx = (x1 - x0) / (float)width;
+    const float dy = (y1 - y0) / (float)height;
+
+    const int end_row = start_row + total_rows;
+    const v4sf four = {4.f, 4.f, 4.f, 4.f};
+
+    for (int j = start_row; j < end_row; ++j)
+    {
+        const float y = y0 + (float)j * dy;
+        const v4sf c_im = {y, y, y, y};
+        const int row_off = j * width;
+
+        int i = 0;
+        for (; i + 3 < width; i += 4)
+        {
+            v4sf c_re = load4f(x0 + (float)(i + 0) * dx, x0 + (float)(i + 1) * dx,
+                               x0 + (float)(i + 2) * dx, x0 + (float)(i + 3) * dx);
+
+            v4sf z_re = c_re;
+            v4sf z_im = c_im;
+            v4si iters = {0, 0, 0, 0};
+
+            for (int it = 0; it < max_iterations; ++it)
+            {
+                v4sf zr2 = z_re * z_re;
+                v4sf zi2 = z_im * z_im;
+                v4sf mag2 = zr2 + zi2;
+
+                v4sf alive_ps = (mag2 <= four);
+
+                v4si alive_i;
+                std::memcpy(&alive_i, &alive_ps, sizeof(alive_i));
+                if (alive_i[0] == 0 && alive_i[1] == 0 && alive_i[2] == 0 && alive_i[3] == 0)
+                    break;
+
+                v4sf new_re = (zr2 - zi2) + c_re;
+                v4sf zrzi = z_re * z_im;
+                v4sf new_im = (zrzi + zrzi) + c_im;
+                z_re = select_v4sf(alive_ps, new_re, z_re);
+                z_im = select_v4sf(alive_ps, new_im, z_im);
+
+                iters = iters + mask_to_inc(alive_ps);
+            }
+
+            output[row_off + i + 0] = iters[0];
+            output[row_off + i + 1] = iters[1];
+            output[row_off + i + 2] = iters[2];
+            output[row_off + i + 3] = iters[3];
+        }
+
+        for (; i < width; ++i)
+        {
+            const float x = x0 + (float)i * dx;
+            output[row_off + i] = mandel(x, y, max_iterations);
+        }
+    }
+}
 
 //
 // worker_thread_start --
@@ -32,16 +139,18 @@ extern void mandelbrot_serial(float x0,
 // Thread entrypoint.
 void worker_thread_start(WorkerArgs *const args)
 {
+    const int H = static_cast<int>(args->height);
+    const int T = static_cast<int>(args->numThreads);
+    const int tid = static_cast<int>(args->threadId);
+    const int chunk = 8;
 
-    // TODO FOR PP STUDENTS: Implement the body of the worker
-    // thread here. Each thread could make a call to mandelbrot_serial()
-    // to compute a part of the output image. For example, in a
-    // program that uses two threads, thread 0 could compute the top
-    // half of the image and thread 1 could compute the bottom half.
-    // Of course, you can copy mandelbrot_serial() to this file and
-    // modify it to pursue a better performance.
-
-    printf("Hello world from thread %d\n", args->threadId);
+    for (int start = tid * chunk; start < H; start += T * chunk)
+    {
+        const int rows = (start + chunk <= H) ? chunk : (H - start);
+        mandelbrot_ispc_vectorized(args->x0, args->y0, args->x1, args->y1,
+                                   static_cast<int>(args->width), static_cast<int>(args->height),
+                                   start, rows, args->maxIterations, args->output);
+    }
 }
 
 //
@@ -105,3 +214,4 @@ void mandelbrot_thread(int num_threads,
         workers[i].join();
     }
 }
+

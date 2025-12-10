@@ -1,5 +1,5 @@
 CXX := g++
-CXXFLAGS := -O3 -std=c++17 -Wall -pthread
+CXXFLAGS := -Ofast -std=c++17 -mavx2 -mfma -pthread -march=x86-64-v3 -mtune=haswell
 
 ifneq ($(VECTOR_WIDTH),)
 	CXXFLAGS += -DVECTOR_WIDTH=$(VECTOR_WIDTH)
